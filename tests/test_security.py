@@ -349,3 +349,113 @@ def test_dockerignore_excludes_secrets():
     entries = {line.strip() for line in open(path) if line.strip() and not line.startswith("#")}
     for name in (".env", "config.json", "data.db", "audit.log", ".flask_secret_key"):
         assert name in entries
+
+
+# ── Changing a server address needs the admin password ────────────────
+def test_server_url_change_requires_admin_password(client):
+    A, c = client
+    c.post("/api/setup", json=SETUP_BODY)
+    settings = c.get("/api/config").get_json()
+
+    # Re-saving the unchanged address needs no password.
+    assert c.post("/api/config", json=settings).status_code == 200
+
+    moved = {**settings, "jellyfin_url": "https://elsewhere.example"}
+    r = c.post("/api/config", json=moved)
+    assert r.status_code == 403 and r.get_json()["password_required"] is True
+    r = c.post("/api/config", json={**moved, "admin_password": "wrongpass1"})
+    assert r.status_code == 403
+    assert config_store.load_config()["jellyfin_url"] == "https://jf.example"
+
+    r = c.post("/api/config", json={**moved, "admin_password": "ownerpass1"})
+    assert r.status_code == 200
+    stored = config_store.load_config()
+    assert stored["jellyfin_url"] == "https://elsewhere.example"
+    assert "admin_password" not in stored
+
+
+# ── Webhook ids must be real ids before they reach server URLs ────────
+def _plex_payload(**meta):
+    return {"event": "media.scrobble", "Account": {"id": 1, "title": "owner"},
+            "Metadata": {"type": "movie", "Guid": [{"id": "tmdb://1"}], **meta}}
+
+
+def test_plex_webhook_rejects_path_like_ids(client, monkeypatch):
+    A, c = client
+    import plex_api
+    monkeypatch.setattr(plex_api, "plex_get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
+    monkeypatch.setenv("PLEX_WEBHOOK_SECRET", "S" * 20)
+    h = {"X-Webhook-Secret": "S" * 20}
+    for field in ("ratingKey", "librarySectionID", "grandparentRatingKey"):
+        r = c.post("/api/webhook/plex", json=_plex_payload(**{field: "1/../../accounts"}), headers=h)
+        assert r.status_code == 400, field
+    r = c.post("/api/webhook/plex", json=_plex_payload(ratingKey="123", librarySectionID=2), headers=h)
+    assert r.status_code == 200 and r.get_json()["stored"] == 1
+
+
+def test_jellyfin_webhook_rejects_path_like_ids(client, monkeypatch):
+    A, c = client
+    monkeypatch.setenv("JELLYFIN_WEBHOOK_SECRET", "S" * 20)
+    h = {"X-Webhook-Secret": "S" * 20}
+    base = {"NotificationType": "PlaybackStop", "PlayedToCompletion": True,
+            "UserId": "a" * 32, "ItemType": "Movie", "Provider_tmdb": "1"}
+    for field in ("ItemId", "SeriesId"):
+        r = c.post("/api/webhook/jellyfin", json={**base, field: "abc/../../Users"}, headers=h)
+        assert r.status_code == 400, field
+    r = c.post("/api/webhook/jellyfin", json={**base, "ItemId": "b" * 32}, headers=h)
+    assert r.status_code == 200 and r.get_json()["stored"] == 1
+
+
+# ── Proxied images: private caching, image content types only ─────────
+class _FakeImage:
+    def __init__(self, content_type):
+        self.headers = {"Content-Type": content_type}
+
+    def iter_content(self, n):
+        yield b"img"
+
+    def close(self):
+        pass
+
+
+def test_image_proxy_is_private_and_image_only(client, monkeypatch):
+    A, c = client
+    import plex_engine
+    c.post("/api/setup", json=SETUP_BODY)
+    monkeypatch.setenv("PLEX_TOKEN", "FAKE_TOKEN")
+    cfg = config_store.load_config()
+    cfg["plex_enabled"] = True
+    config_store.save_config(cfg)
+    monkeypatch.setattr(plex_engine, "plex_get", lambda *a, **k: {"Metadata": [{"thumb": "/t"}]})
+
+    monkeypatch.setattr(plex_engine, "plex_get_raw", lambda *a, **k: _FakeImage("image/jpeg"))
+    r = c.get("/api/image/px_5")
+    assert r.status_code == 200 and r.headers["Cache-Control"] == "private, max-age=86400"
+
+    monkeypatch.setattr(plex_engine, "plex_get_raw", lambda *a, **k: _FakeImage("text/html"))
+    assert c.get("/api/image/px_5").status_code == 404
+
+
+# ── A media server in maintenance (503) is reported as such ───────────
+def test_media_server_503_reports_maintenance(client, monkeypatch):
+    A, c = client
+    import requests
+    import plex_engine
+    c.post("/api/setup", json=SETUP_BODY)
+    monkeypatch.setenv("PLEX_TOKEN", "FAKE_TOKEN")
+    monkeypatch.setenv("PLEX_URL", "https://pms.example:32400")
+    cfg = config_store.load_config()
+    cfg["plex_enabled"] = True
+    config_store.save_config(cfg)
+
+    def maintenance(*a, **k):
+        resp = requests.models.Response()
+        resp.status_code = 503
+        resp.url = "https://pms.example:32400/library/metadata/5"
+        raise requests.HTTPError("503 Server Error", response=resp)
+
+    monkeypatch.setattr(plex_engine, "item_info", maintenance)
+    r = c.get("/api/item/px_5")
+    assert r.status_code == 503
+    body = r.get_json()
+    assert body["maintenance"] is True and body["error"].startswith("Plex is updating")

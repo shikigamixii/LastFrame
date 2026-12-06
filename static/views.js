@@ -1003,4 +1003,4 @@ async function loadVersion(){
 }
 
 // Init
-(async()=>{if(!await checkAuth())return;loadVersion();try{const[u,l]=await Promise.all([api("/api/users"),api("/api/libraries")]);S.users=u;S.libraries=l;}catch(e){if(e.message.includes("Unauthorized"))return;if((location.hash||'').startsWith('#/console'))return route();$el().innerHTML='<div class="empty-state">Failed to connect to Jellyfin</div>';return;}route();})();
+(async()=>{if(!await checkAuth())return;loadVersion();try{const[u,l]=await Promise.all([api("/api/users"),api("/api/libraries")]);S.users=u;S.libraries=l;}catch(e){if(e.message.includes("Unauthorized"))return;if((location.hash||'').startsWith('#/console'))return route();$el().innerHTML=e.maintenance?'<div class="empty-state">'+esc(e.message)+'</div>':'<div class="empty-state">Failed to connect to Jellyfin</div>';return;}route();})();

@@ -14,7 +14,15 @@ async function api(p,o){
     if(data.login_required) showLogin();
     throw new Error("Unauthorized");
   }
-  if(!r.ok)throw new Error("API "+r.status);
+  if(!r.ok){
+    // Errors the user can act on carry a readable message; others keep the
+    // short "API <status>" text.
+    let data=null;try{data=await r.json();}catch(_){}
+    if(data&&(data.maintenance||data.password_required)&&data.error){
+      const err=new Error(data.error);err.maintenance=!!data.maintenance;err.passwordRequired=!!data.password_required;throw err;
+    }
+    throw new Error("API "+r.status);
+  }
   return r.json();
 }
 

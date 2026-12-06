@@ -154,6 +154,9 @@ async function openSettings(){
       h+='</div>';
     }
   }
+  // Needed only when a server address changes: the stored token/API key is
+  // sent to the new address, so the backend asks for the admin password.
+  h+='<div style="margin:0.2rem 0 1rem"><input id="provAdminPassword" type="password" autocomplete="current-password" placeholder="Admin password (only needed to change a server address)" style="'+credInputStyle+'"></div>';
   h+='<div style="margin-top:1.5rem;border-top:1px solid var(--border);padding-top:1rem"></div>';
   h+='<h3>Select Libraries to Monitor</h3>';
   for(const l of libs){const on=cfg.show_all_libraries||(cfg.monitored_libraries||[]).includes(l.id);h+='<div class="lib-toggle"><div><div class="lib-toggle-name">'+esc(l.name)+'</div><div class="lib-toggle-type">'+(l.type==="tvshows"?"TV Shows":"Movies")+'</div></div><div class="toggle-switch '+(on?"on":"")+'" data-lib-id="'+l.id+'" onclick="this.classList.toggle(\'on\')"></div></div>';}
@@ -290,7 +293,21 @@ async function saveSettings(){
     const f=inp.dataset.cfgField,v=(inp.value||"").trim();
     if(f&&v)cfg[f]=v;
   });
-  await api("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(cfg)});
+  const urlChanged=Object.entries(cfg).some(([k,v])=>(k==="plex_url"||k==="jellyfin_url")&&v!==((S.config||{})[k]||""));
+  const pwEl=document.getElementById("provAdminPassword");
+  if(urlChanged){
+    const pw=pwEl?pwEl.value:"";
+    if(!pw){alert("Enter your admin password to change a server address.");if(pwEl)pwEl.focus();return;}
+    cfg.admin_password=pw;
+  }
+  try{
+    await api("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(cfg)});
+  }catch(e){
+    if(e.passwordRequired){alert(e.message);if(pwEl){pwEl.value="";pwEl.focus();}return;}
+    throw e;
+  }finally{
+    delete cfg.admin_password;
+  }
   S.config=cfg;S.libraries=[];closeSettings();loadVersion();nav('/');
 }
 async function clearWebhookEvents(){if(!confirm("Clear all stored webhook events? Watch state will rely on Jellyfin UserData until new events arrive."))return;await api("/api/webhook-events",{method:"DELETE"});openSettings();}

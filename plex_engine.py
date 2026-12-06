@@ -1081,6 +1081,12 @@ def store_webhook(request, cfg):
 
     providers = parse_plex_guids(meta.get("Guid") or [])
     rk_raw = str(meta.get("ratingKey") or "")
+    # Ids from the payload end up in Plex URLs (auto-delete lookups), so they
+    # must look like real Plex ids — never a path such as "1/../../accounts".
+    for field in ("ratingKey", "librarySectionID", "grandparentRatingKey"):
+        value = meta.get(field)
+        if value not in (None, "") and not valid_raw(value):
+            return {"error": f"invalid {field}"}, 400
     rk_ns = _ns(rk_raw) if rk_raw else ""
     if not providers and not rk_ns:
         return {"ok": True, "skipped": "no provider ids or rating_key"}, 200
@@ -1140,8 +1146,13 @@ def image_response(raw, w_int, img_type):
             return Response(status=404)
         r = plex_get_raw("/photo/:/transcode",
                          {"width": w, "height": h, "minSize": 1, "upscale": 1, "url": thumb})
-        return Response(r.iter_content(8192), content_type=r.headers.get("Content-Type", "image/jpeg"),
-                        headers={"Cache-Control": "public, max-age=86400"})
+        content_type = r.headers.get("Content-Type", "image/jpeg")
+        if not content_type.lower().startswith("image/"):
+            r.close()
+            return Response(status=404)
+        # private: images sit behind the login, so shared caches must not keep them.
+        return Response(r.iter_content(8192), content_type=content_type,
+                        headers={"Cache-Control": "private, max-age=86400"})
     except Exception:
         return Response(status=404)
 
