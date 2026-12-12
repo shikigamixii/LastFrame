@@ -238,6 +238,9 @@ Go to **Settings → Media Servers**. Each provider has:
 - fields for its server URL and token / API key. Leave the token or key box
   blank to keep the current one.
 
+Changing a server URL also asks for your admin password (the box under the
+providers), because the saved token or API key is sent to whatever URL is set.
+
 To add a provider you didn't configure at setup, enter its URL and token / API
 key there, click Save, then reopen Settings and turn it on. Credentials set
 through environment variables take precedence and can't be changed from

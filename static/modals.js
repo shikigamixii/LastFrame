@@ -82,7 +82,7 @@ function openBulkAssignModal(items, callback){
   const container=document.getElementById("bulkAssignUsers");
   let h='';
   for(const u of S.users){
-    h+=`<div class="assign-chip" data-uid="${u.id}" onclick="this.classList.toggle('on')">${esc(u.name)}</div>`;
+    h+=`<div class="assign-chip" data-uid="${escAttr(u.id)}" onclick="this.classList.toggle('on')">${esc(u.name)}</div>`;
   }
   container.innerHTML=h;
   document.getElementById("bulkAssignError").innerText="";
@@ -154,9 +154,12 @@ async function openSettings(){
       h+='</div>';
     }
   }
+  // Needed only when a server address changes: the stored token/API key is
+  // sent to the new address, so the backend asks for the admin password.
+  h+='<div style="margin:0.2rem 0 1rem"><input id="provAdminPassword" type="password" autocomplete="current-password" placeholder="Admin password (only needed to change a server address)" style="'+credInputStyle+'"></div>';
   h+='<div style="margin-top:1.5rem;border-top:1px solid var(--border);padding-top:1rem"></div>';
   h+='<h3>Select Libraries to Monitor</h3>';
-  for(const l of libs){const on=cfg.show_all_libraries||(cfg.monitored_libraries||[]).includes(l.id);h+='<div class="lib-toggle"><div><div class="lib-toggle-name">'+esc(l.name)+'</div><div class="lib-toggle-type">'+(l.type==="tvshows"?"TV Shows":"Movies")+'</div></div><div class="toggle-switch '+(on?"on":"")+'" data-lib-id="'+l.id+'" onclick="this.classList.toggle(\'on\')"></div></div>';}
+  for(const l of libs){const on=cfg.show_all_libraries||(cfg.monitored_libraries||[]).includes(l.id);h+='<div class="lib-toggle"><div><div class="lib-toggle-name">'+esc(l.name)+'</div><div class="lib-toggle-type">'+(l.type==="tvshows"?"TV Shows":"Movies")+'</div></div><div class="toggle-switch '+(on?"on":"")+'" data-lib-id="'+escAttr(l.id)+'" onclick="this.classList.toggle(\'on\')"></div></div>';}
   // Libraries skipped because of their type: shown greyed out with the reason
   // and no toggle, so saveSettings (which counts .toggle-switch) ignores them.
   for(const u of (unsupLibs||[])){h+='<div class="lib-toggle lib-unsupported" title="'+escAttr(u.reason)+'"><div><div class="lib-toggle-name">'+esc(u.name)+'</div><div class="lib-toggle-type">'+esc(u.type)+' · not supported</div><div class="lib-unsupported-reason">'+esc(u.reason)+'</div></div></div>';}
@@ -218,7 +221,7 @@ async function openSettings(){
   h+='<div style="display:flex;align-items:center;gap:0.6rem;margin-bottom:0.75rem"><label style="font-size:0.85rem;white-space:nowrap">Grace period (days):</label><input id="adGraceDays" type="number" min="0" max="30" value="'+adGrace+'" style="width:60px;padding:0.25rem 0.4rem;background:var(--bg-primary);border:1px solid var(--border);border-radius:5px;color:var(--text-primary);font-size:0.85rem"><span style="font-size:0.78rem;color:var(--text-muted)">(0 = delete immediately when fully watched)</span></div>';
   h+='<div style="display:flex;align-items:center;gap:0.6rem;margin-bottom:0.75rem"><label style="font-size:0.85rem;white-space:nowrap">Min. delay after completion (min):</label><input id="adMinDelay" type="number" min="0" max="1440" value="'+adMinDelay+'" style="width:60px;padding:0.25rem 0.4rem;background:var(--bg-primary);border:1px solid var(--border);border-radius:5px;color:var(--text-primary);font-size:0.85rem"><span style="font-size:0.78rem;color:var(--text-muted)">(safety buffer after Jellyfin reports playback complete, default 30)</span></div>';
   h+='<div style="font-size:0.82rem;font-weight:500;margin-bottom:0.4rem">Libraries to auto-delete from:</div>';
-  for(const l of libs){const on=adLibs.includes(l.id)||adLibs.includes(String(l.id));h+='<div class="lib-toggle"><div><div class="lib-toggle-name">'+esc(l.name)+'</div><div class="lib-toggle-type">'+(l.type==="tvshows"?"TV Shows":"Movies")+'</div></div><div class="toggle-switch ad-lib-toggle '+(on?"on":"")+'" data-lib-id="'+l.id+'" onclick="this.classList.toggle(\'on\')"></div></div>';}
+  for(const l of libs){const on=adLibs.includes(l.id)||adLibs.includes(String(l.id));h+='<div class="lib-toggle"><div><div class="lib-toggle-name">'+esc(l.name)+'</div><div class="lib-toggle-type">'+(l.type==="tvshows"?"TV Shows":"Movies")+'</div></div><div class="toggle-switch ad-lib-toggle '+(on?"on":"")+'" data-lib-id="'+escAttr(l.id)+'" onclick="this.classList.toggle(\'on\')"></div></div>';}
   h+='</div></div>';
   const raWindow=cfg.recently_added_window_days!=null?cfg.recently_added_window_days:30;
   h+='<div style="margin-top:1.5rem;border-top:1px solid var(--border);padding-top:1rem"><h3 style="margin-bottom:0.5rem">Recently Added</h3>';
@@ -290,7 +293,21 @@ async function saveSettings(){
     const f=inp.dataset.cfgField,v=(inp.value||"").trim();
     if(f&&v)cfg[f]=v;
   });
-  await api("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(cfg)});
+  const urlChanged=Object.entries(cfg).some(([k,v])=>(k==="plex_url"||k==="jellyfin_url")&&v!==((S.config||{})[k]||""));
+  const pwEl=document.getElementById("provAdminPassword");
+  if(urlChanged){
+    const pw=pwEl?pwEl.value:"";
+    if(!pw){alert("Enter your admin password to change a server address.");if(pwEl)pwEl.focus();return;}
+    cfg.admin_password=pw;
+  }
+  try{
+    await api("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(cfg)});
+  }catch(e){
+    if(e.passwordRequired){alert(e.message);if(pwEl){pwEl.value="";pwEl.focus();}return;}
+    throw e;
+  }finally{
+    delete cfg.admin_password;
+  }
   S.config=cfg;S.libraries=[];closeSettings();loadVersion();nav('/');
 }
 async function clearWebhookEvents(){if(!confirm("Clear all stored webhook events? Watch state will rely on Jellyfin UserData until new events arrive."))return;await api("/api/webhook-events",{method:"DELETE"});openSettings();}

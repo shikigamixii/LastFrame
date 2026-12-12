@@ -8,6 +8,7 @@ namespaced id (see idutil / providers).
 """
 import os, sys, secrets, logging, re, hmac, threading, time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from flask import Flask, render_template, jsonify, request, session, abort, redirect, url_for, g
 import bcrypt
 import requests as http_requests
@@ -27,8 +28,8 @@ import providers
 import console_log
 import auth_sessions
 import update_check
-from plex_api import set_request_hook as _plex_set_request_hook
-from jellyfin_api import set_request_hook as _jf_set_request_hook
+from plex_api import set_request_hook as _plex_set_request_hook, get_plex_url
+from jellyfin_api import set_request_hook as _jf_set_request_hook, get_jellyfin_url
 from assignments import (
     set_assignment_by_provider, delete_assignment_by_provider,
     set_assignment_by_item_id, delete_assignment_by_item_id, get_assigned_ids,
@@ -280,6 +281,19 @@ if MANAGED_USER_SWEEP_INTERVAL > 0:
     _mu_t.start()
 
 
+def _provider_label_for_url(url):
+    """'Plex' or 'Jellyfin' when url is on that provider's configured server,
+    else a generic name."""
+    host = urlsplit(url).netloc.lower()
+    for get_url, label in ((get_plex_url, "Plex"), (get_jellyfin_url, "Jellyfin")):
+        try:
+            if host and urlsplit(get_url() or "").netloc.lower() == host:
+                return label
+        except Exception:
+            continue
+    return "The media server"
+
+
 @app.errorhandler(Exception)
 def _log_unhandled(e):
     from werkzeug.exceptions import HTTPException
@@ -292,6 +306,13 @@ def _log_unhandled(e):
         print(f"[404] {request.method} {request.path}: not found on media server", file=sys.stderr, flush=True)
         console_log.logger.warning(f"{request.method} {request.path}: not found on media server")
         return jsonify({"error": "not found"}), 404
+    # 503: the media server is in maintenance, e.g. Plex migrating its database
+    # after an update. Say so instead of reporting an internal error.
+    if isinstance(e, http_requests.HTTPError) and resp is not None and resp.status_code == 503:
+        label = _provider_label_for_url(getattr(resp, "url", "") or "")
+        console_log.logger.warning(f"{request.method} {request.path}: {label} answered 503 (maintenance)")
+        return jsonify({"error": f"{label} is updating or under maintenance. Try again in a few minutes.",
+                        "maintenance": True}), 503
     import traceback
     print(_redact(f"[500] {request.method} {request.path}: {type(e).__name__}: {e}"), file=sys.stderr, flush=True)
     print(_redact(traceback.format_exc()), file=sys.stderr, end="", flush=True)
@@ -626,11 +647,29 @@ def api_get_config():
     return jsonify(cfg)
 
 
+_SERVER_URL_FIELDS = (("plex_url", "Plex"), ("jellyfin_url", "Jellyfin"))
+
+
 @app.route("/api/config", methods=["POST"])
+# Only wrong-password answers count, so password guessing is throttled while
+# ordinary saves keep the default limits.
+@limiter.limit("5 per minute", deduct_when=lambda resp: resp.status_code == 403,
+               override_defaults=False)
 @login_required_api
 def api_save_config():
     cfg = load_config()
     incoming = request.json or {}
+    # The stored token/API key is sent to whatever server address is saved, so
+    # changing an address needs the admin password: a hijacked session alone
+    # must not be able to point LastFrame at another server and collect it.
+    changed = [label for field, label in _SERVER_URL_FIELDS
+               if field in incoming and (incoming[field] or "").strip()
+               and (incoming[field] or "").strip() != (cfg.get(field) or "")]
+    if changed:
+        if not verify_admin(session.get("username"), incoming.get("admin_password") or ""):
+            return jsonify({"success": False, "password_required": True,
+                            "error": "Enter your admin password to change a server address"}), 403
+        app.logger.info(f"Server address changed for {', '.join(changed)} from {request.remote_addr}")
     cfg["monitored_libraries"] = incoming.get("monitored_libraries", cfg.get("monitored_libraries", []))
     cfg["show_all_libraries"] = incoming.get("show_all_libraries", cfg.get("show_all_libraries", True))
     # Provider master switches and (optional) credential updates.

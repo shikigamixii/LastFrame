@@ -19,10 +19,10 @@ function renderActivityHtml(streams){
       const streamBadge=s.streamType?`<span class="activity-stream-badge ${s.streamType==='Direct Play'?'direct':'transcode'}">${esc(s.streamType)}</span>`:'';
       const bwText=s.bandwidth!=null?`<span class="activity-sub">${s.bandwidth} Mbps</span>`:'';
       const isEp=s.type==='episode';
-      const lib=s.librarySectionID||'';
-      const gpk=s.grandparentRatingKey||'';
-      const pk=s.parentRatingKey||'';
-      const rk=s.ratingKey||'';
+      const lib=sanitizeIdForClient(s.librarySectionID);
+      const gpk=sanitizeIdForClient(s.grandparentRatingKey);
+      const pk=sanitizeIdForClient(s.parentRatingKey);
+      const rk=sanitizeIdForClient(s.ratingKey);
       const posterDest=isEp&&lib&&gpk?`nav('/lib/${lib}/s/${gpk}')`:lib&&rk?`nav('/lib/${lib}/m/${rk}')`:null;
       const epDest=isEp&&lib&&gpk&&pk&&rk?`/lib/${lib}/s/${gpk}/${pk}/e/${rk}`:null;
       const seaDest=isEp&&lib&&gpk&&pk?`/lib/${lib}/s/${gpk}/${pk}`:null;
@@ -43,7 +43,7 @@ function renderActivityHtml(streams){
         line1=posterDest?`<div class="activity-title activity-link" onclick="${posterDest}">${esc(s.title)}</div>`:`<div class="activity-title">${esc(s.title)}</div>`;
       }
       const posterHtml=s.imageUrl
-        ?(posterDest?`<div class="activity-poster-link" onclick="${posterDest}"><img class="activity-poster" src="${s.imageUrl}" onerror="this.style.display='none'"></div>`:`<img class="activity-poster" src="${s.imageUrl}" onerror="this.style.display='none'">`)
+        ?(posterDest?`<div class="activity-poster-link" onclick="${posterDest}"><img class="activity-poster" src="${escAttr(s.imageUrl)}" onerror="this.style.display='none'"></div>`:`<img class="activity-poster" src="${escAttr(s.imageUrl)}" onerror="this.style.display='none'">`)
         :'<div class="activity-poster"></div>';
       h+=`<div class="activity-card">
         ${posterHtml}
@@ -102,7 +102,7 @@ function renderRecentItems(items,type,lib,watchSummary){
   const typeLabel=type==='movie'?'MOVIE':'TV';
   const fallback=type==='movie'?'🎬':'📺';
   return items.map(item=>{
-    const path=type==='movie'?`/lib/${lib?.id}/m/${item.id}`:`/lib/${lib?.id}/s/${item.seriesId}`;
+    const path=type==='movie'?`/lib/${sanitizeIdForClient(lib?.id)}/m/${sanitizeIdForClient(item.id)}`:`/lib/${sanitizeIdForClient(lib?.id)}/s/${sanitizeIdForClient(item.seriesId)}`;
     const title=type==='movie'?esc(item.name):esc(item.seriesName||item.name);
     const sub=type==='movie'?(item.year||''):`${esc(item.seasonName||'')} · E${item.episodeNumber}`;
     const ws=watchSummary&&watchSummary[item.id];
@@ -120,7 +120,7 @@ function renderRecentItems(items,type,lib,watchSummary){
     return `<div class="item-card" style="width:148px" onclick="nav('${path}')">
       ${badgeHtml}
       <div class="item-type-badge">${typeLabel}</div>
-      <img class="item-poster" src="${item.imageUrl}" loading="lazy" onerror="this.style.display='none'">
+      <img class="item-poster" src="${escAttr(item.imageUrl)}" loading="lazy" onerror="this.style.display='none'">
       <div class="item-overlay"><div class="item-overlay-title">${title}</div><div class="item-overlay-year">${sub}</div></div>
     </div>`;
   }).join('');
@@ -212,9 +212,9 @@ function renderRecentlyAddedItems(items){
   if(!items||!items.length)return '<div class="empty-state">Nothing new right now. Newly added movies and TV series will appear here.</div>';
   return items.map(item=>{
     const typeLabel=item.type==='movie'?'MOVIE':'TV';
-    return `<div class="item-card" style="width:148px" onclick="openItemOverlay('${sanitizeIdForClient(item.libId)}','${item.type}','${sanitizeIdForClient(item.id)}')">
+    return `<div class="item-card" style="width:148px" onclick="openItemOverlay('${sanitizeIdForClient(item.libId)}','${item.type==='movie'?'movie':'series'}','${sanitizeIdForClient(item.id)}')">
       <div class="item-type-badge">${typeLabel}</div>
-      <img class="item-poster" src="/api/image/${item.id}?type=Primary&maxWidth=300" loading="lazy" onerror="this.style.display='none'">
+      <img class="item-poster" src="/api/image/${encodeURIComponent(sanitizeIdForClient(item.id))}?type=Primary&maxWidth=300" loading="lazy" onerror="this.style.display='none'">
       <div class="item-overlay"><div class="item-overlay-title">${esc(cleanName(item.name||''))}</div>${item.year?`<div class="item-overlay-year">${item.year}</div>`:''}</div>
     </div>`;
   }).join('');
@@ -280,11 +280,11 @@ function renderGlobalSearchResults(items,query){
   let h=`<div class="section-header"><h3>Search Results <span style="font-size:0.8rem;color:var(--text-muted);font-weight:400">(${items.length})</span></h3></div>`;
   h+='<div class="item-grid">';
   for(const it of items){
-    const path=it.type==='movie'?`/lib/${it.libId}/m/${it.id}`:`/lib/${it.libId}/s/${it.id}`;
+    const path=it.type==='movie'?`/lib/${sanitizeIdForClient(it.libId)}/m/${sanitizeIdForClient(it.id)}`:`/lib/${sanitizeIdForClient(it.libId)}/s/${sanitizeIdForClient(it.id)}`;
     const typeLabel=it.type==='movie'?'MOVIE':'TV';
     h+=`<div class="item-card" onclick="nav('${path}')">
       <div class="item-type-badge">${typeLabel}</div>
-      <img class="item-poster" src="/api/image/${it.id}?type=Primary&maxWidth=300" loading="lazy" onerror="this.style.display='none'">
+      <img class="item-poster" src="/api/image/${encodeURIComponent(sanitizeIdForClient(it.id))}?type=Primary&maxWidth=300" loading="lazy" onerror="this.style.display='none'">
       <div class="item-overlay"><div class="item-overlay-title">${esc(cleanName(it.name))}</div>${it.year?`<div class="item-overlay-year">${it.year}</div>`:''}</div>
     </div>`;
   }
@@ -567,7 +567,7 @@ function renderAssignPanel(itemId,assignData,isSeries=true){
   let h='<div class="assign-panel"><h3>Assigned Users</h3><div class="assign-desc">Only assigned users count toward "watched by all." Default: everyone.</div>';
   if(isSeries)h+='<div class="assign-scope">✓ Applies to all seasons and future episodes of this series.</div>';
   h+='<div class="assign-users" id="assignUsers">';
-  for(const u of S.users){const on=mode==="all"||assigned.has(u.id);h+='<div class="assign-chip '+(on?"on":"")+'" data-uid="'+u.id+'" onclick="this.classList.toggle(\'on\')">'+esc(u.name)+'</div>';}
+  for(const u of S.users){const on=mode==="all"||assigned.has(u.id);h+='<div class="assign-chip '+(on?"on":"")+'" data-uid="'+escAttr(u.id)+'" onclick="this.classList.toggle(\'on\')">'+esc(u.name)+'</div>';}
   h+='</div><div class="assign-actions"><button class="btn-save" onclick="saveAssign(\''+sanitizeIdForClient(itemId)+'\')">Save</button><button onclick="resetAssign(\''+sanitizeIdForClient(itemId)+'\')">Reset to All</button><span class="assign-status" id="assignStatus">Saved!</span></div></div>';
   return h;
 }
@@ -650,7 +650,7 @@ async function _buildMovieDetailHtml(movieId){
   let displayUsers=ws;if(assign.mode==="custom"&&assign.assigned.length){const a=new Set(assign.assigned);displayUsers=ws.filter(u=>a.has(u.userId));}
   const allW=isWatchedByAssigned(ws,S.assignedIds);
   let h=renderAssignPanel(movieId,assign,false);
-  h+='<div class="movie-detail"><div class="movie-detail-header"><div class="movie-detail-poster"><img src="/api/image/'+movieId+'?type=Primary&maxWidth=400" onerror="this.parentElement.innerHTML=\'🎬\'" alt=""></div><div class="movie-detail-info"><h2>'+esc(it.name)+(allW?'<span class="all-watched-tag">All Watched</span>':'')+'</h2>'+(it.year?'<div class="year">'+it.year+'</div>':'')+renderAutoDeleteBadge(adStatus,movieId,'movie')+'<div style="margin-top:1rem"><button class="btn-delete-bulk" onclick="deleteMovie(\''+sanitizeIdForClient(movieId)+'\')">Delete Movie</button> <button class="btn-unwatch lg" onclick="markWatchedItem(\''+sanitizeIdForClient(movieId)+'\')">Mark Watched</button> <button class="btn-unwatch lg" onclick="unwatchItem(\''+sanitizeIdForClient(movieId)+'\')">Mark Unwatched</button></div></div></div><div class="movie-watch-list">';
+  h+='<div class="movie-detail"><div class="movie-detail-header"><div class="movie-detail-poster"><img src="/api/image/'+encodeURIComponent(sanitizeIdForClient(movieId))+'?type=Primary&maxWidth=400" onerror="this.parentElement.innerHTML=\'🎬\'" alt=""></div><div class="movie-detail-info"><h2>'+esc(it.name)+(allW?'<span class="all-watched-tag">All Watched</span>':'')+'</h2>'+(it.year?'<div class="year">'+it.year+'</div>':'')+renderAutoDeleteBadge(adStatus,movieId,'movie')+'<div style="margin-top:1rem"><button class="btn-delete-bulk" onclick="deleteMovie(\''+sanitizeIdForClient(movieId)+'\')">Delete Movie</button> <button class="btn-unwatch lg" onclick="markWatchedItem(\''+sanitizeIdForClient(movieId)+'\')">Mark Watched</button> <button class="btn-unwatch lg" onclick="unwatchItem(\''+sanitizeIdForClient(movieId)+'\')">Mark Unwatched</button></div></div></div><div class="movie-watch-list">';
   for(const u of displayUsers)h+='<div class="movie-watch-item">'+badge(u)+'</div>';
   h+='</div></div>';
   return h;
@@ -666,7 +666,7 @@ async function _buildSeriesDetailHtml(seriesId){
   S.assignedIds=assign.mode==="custom"?assign.assigned:null;
   if(!seasons.length){return '<div class="empty-state">No seasons found.</div>';}
   seasons.forEach(s=>{S.items[s.id]={name:s.name,type:"season",seriesId};});
-  const posterHtml=`<div style="display:flex; gap:1.5rem; margin-bottom:1.5rem; align-items:center;"><div style="width:120px; border-radius:8px; overflow:hidden; background:var(--bg-card); aspect-ratio:2/3; flex-shrink:0;"><img src="/api/image/${seriesId}?type=Primary&maxWidth=200" onerror="this.parentElement.innerHTML='📺'" style="width:100%; height:100%; object-fit:cover;"></div><div><h2 style="margin-bottom:0.25rem">${esc(cleanName(ser.name))}</h2><div class="lib-type">Series</div>${renderAutoDeleteBadge(adStatus,seriesId)}<div style="margin-top:.6rem"><button class="btn-unwatch" onclick="markWatchedItem('${sanitizeIdForClient(seriesId)}')">Mark Series Watched</button> <button class="btn-unwatch" onclick="unwatchItem('${sanitizeIdForClient(seriesId)}')">Mark Series Unwatched</button></div></div></div>`;
+  const posterHtml=`<div style="display:flex; gap:1.5rem; margin-bottom:1.5rem; align-items:center;"><div style="width:120px; border-radius:8px; overflow:hidden; background:var(--bg-card); aspect-ratio:2/3; flex-shrink:0;"><img src="/api/image/${encodeURIComponent(sanitizeIdForClient(seriesId))}?type=Primary&maxWidth=200" onerror="this.parentElement.innerHTML='📺'" style="width:100%; height:100%; object-fit:cover;"></div><div><h2 style="margin-bottom:0.25rem">${esc(cleanName(ser.name))}</h2><div class="lib-type">Series</div>${renderAutoDeleteBadge(adStatus,seriesId)}<div style="margin-top:.6rem"><button class="btn-unwatch" onclick="markWatchedItem('${sanitizeIdForClient(seriesId)}')">Mark Series Watched</button> <button class="btn-unwatch" onclick="unwatchItem('${sanitizeIdForClient(seriesId)}')">Mark Series Unwatched</button></div></div></div>`;
   let h=renderAssignPanel(seriesId,assign,true)+posterHtml+'<div class="season-list">';
   for(const s of seasons){
     const completedUsers=s.completedUsers||0,totalUsers=s.totalAssignedUsers||S.users.length,percent=totalUsers?(completedUsers/totalUsers)*100:0;
@@ -706,7 +706,7 @@ async function viewSeasons(seriesId){
     S.assignedIds=assign.mode==="custom"?assign.assigned:null;
     if(!seasons.length){el.innerHTML='<div class="empty-state">No seasons found.</div>';return;}
     seasons.forEach(s=>{S.items[s.id]={name:s.name,type:"season",seriesId};});
-    let posterHtml=`<div style="display:flex; gap:1.5rem; margin-bottom:1.5rem; align-items:center;"><div style="width:120px; border-radius:8px; overflow:hidden; background:var(--bg-card); aspect-ratio:2/3; flex-shrink:0;"><img src="/api/image/${seriesId}?type=Primary&maxWidth=200" onerror="this.parentElement.innerHTML='📺'" style="width:100%; height:100%; object-fit:cover;"></div><div><h2 style="margin-bottom:0.25rem">${esc(cleanName(ser.name))}</h2><div class="lib-type">Series</div>${renderAutoDeleteBadge(adStatus,seriesId)}<div style="margin-top:.6rem"><button class="btn-unwatch" onclick="markWatchedItem('${sanitizeIdForClient(seriesId)}')">Mark Series Watched</button> <button class="btn-unwatch" onclick="unwatchItem('${sanitizeIdForClient(seriesId)}')">Mark Series Unwatched</button></div></div></div>`;
+    let posterHtml=`<div style="display:flex; gap:1.5rem; margin-bottom:1.5rem; align-items:center;"><div style="width:120px; border-radius:8px; overflow:hidden; background:var(--bg-card); aspect-ratio:2/3; flex-shrink:0;"><img src="/api/image/${encodeURIComponent(sanitizeIdForClient(seriesId))}?type=Primary&maxWidth=200" onerror="this.parentElement.innerHTML='📺'" style="width:100%; height:100%; object-fit:cover;"></div><div><h2 style="margin-bottom:0.25rem">${esc(cleanName(ser.name))}</h2><div class="lib-type">Series</div>${renderAutoDeleteBadge(adStatus,seriesId)}<div style="margin-top:.6rem"><button class="btn-unwatch" onclick="markWatchedItem('${sanitizeIdForClient(seriesId)}')">Mark Series Watched</button> <button class="btn-unwatch" onclick="unwatchItem('${sanitizeIdForClient(seriesId)}')">Mark Series Unwatched</button></div></div></div>`;
     let h=renderAssignPanel(seriesId,assign,true)+posterHtml+'<div class="season-list">';
     for(const s of seasons){
       const totalEp=s.totalEpisodes||0,completedUsers=s.completedUsers||0,totalUsers=s.totalAssignedUsers||S.users.length,percent=totalUsers?(completedUsers/totalUsers)*100:0;
@@ -749,7 +749,7 @@ async function viewEpisodes(seriesId,seasonId){
     let h=posterHtml+'<div class="watch-summary"><div><strong>'+watchedAll+'</strong> of <strong>'+total+'</strong> '+epWord+' watched by '+(S.assignedIds?'assigned users':'all users')+(watchedAll===total?' — <span style="color:var(--green)">safe to delete</span>':'')+'</div>'+(watchedAll>0?'<button class="btn-delete-bulk" onclick="deleteAllWatched()">Delete '+watchedAll+' watched</button>':'')+'</div>';
     h+='<div class="selection-toolbar"><button onclick="selectAll()">Select All</button><button onclick="selectWatched()">Select Watched</button><button onclick="selectNone()">Deselect All</button><span id="selCount" style="color:var(--text-muted)">0 selected</span><button class="btn-unwatch" id="btnWatchedSel" disabled onclick="markWatchedSelected()">Watched Selected</button><button class="btn-unwatch" id="btnUnwatchSel" disabled onclick="unwatchSelected()">Unwatch Selected</button><button class="delete-selected" id="btnDelSel" disabled onclick="deleteSelected()">Delete Selected</button></div>';
     h+='<div class="table-wrap"><table class="episode-table"><thead><tr><th style="width:30px"><input type="checkbox" class="ep-checkbox" onchange="toggleAll(this.checked)"></th><th>Episode</th>'+uNames.map(n=>'<th class="watch-cell">'+esc(n)+'</th>').join('')+'<th>Actions</th></tr></thead><tbody>';
-    for(const ep of episodes){const allD=S.episodes[ep.id].allWatched,umap={};ep.users.forEach(u=>{umap[u.userName]=u;});h+='<tr id="ep-'+ep.id+'"><td><input type="checkbox" class="ep-checkbox" data-ep-id="'+ep.id+'" onchange="updateSelCount()"></td><td><span class="ep-num">E'+String(ep.indexNumber).padStart(2,"0")+'</span><span class="ep-name">'+esc(ep.name)+'</span>'+(ep.runTimeTicks?'<span class="ep-runtime">('+fmtT(ep.runTimeTicks)+')</span>':'')+(allD?'<span class="all-watched-tag">All</span>':'')+'</td>';for(const n of uNames){const u=umap[n];h+='<td class="watch-cell">'+(u?badge(u,false):'<span class="watch-badge unwatched">—</span>')+'</td>';}h+='<td><span style="display:inline-flex;gap:.4rem"><button class="btn-unwatch" onclick="markWatchedItem(\''+sanitizeIdForClient(ep.id)+'\')">Watched</button><button class="btn-unwatch" onclick="unwatchItem(\''+sanitizeIdForClient(ep.id)+'\')">Unwatch</button><button class="btn-delete" onclick="deleteEpisode(\''+sanitizeIdForClient(ep.id)+'\')">Delete</button></span></td>';}
+    for(const ep of episodes){const allD=S.episodes[ep.id].allWatched,umap={};ep.users.forEach(u=>{umap[u.userName]=u;});h+='<tr id="ep-'+escAttr(ep.id)+'"><td><input type="checkbox" class="ep-checkbox" data-ep-id="'+escAttr(ep.id)+'" onchange="updateSelCount()"></td><td><span class="ep-num">E'+String(ep.indexNumber).padStart(2,"0")+'</span><span class="ep-name">'+esc(ep.name)+'</span>'+(ep.runTimeTicks?'<span class="ep-runtime">('+fmtT(ep.runTimeTicks)+')</span>':'')+(allD?'<span class="all-watched-tag">All</span>':'')+'</td>';for(const n of uNames){const u=umap[n];h+='<td class="watch-cell">'+(u?badge(u,false):'<span class="watch-badge unwatched">—</span>')+'</td>';}h+='<td><span style="display:inline-flex;gap:.4rem"><button class="btn-unwatch" onclick="markWatchedItem(\''+sanitizeIdForClient(ep.id)+'\')">Watched</button><button class="btn-unwatch" onclick="unwatchItem(\''+sanitizeIdForClient(ep.id)+'\')">Unwatch</button><button class="btn-delete" onclick="deleteEpisode(\''+sanitizeIdForClient(ep.id)+'\')">Delete</button></span></td>';}
     h+='</tbody></table></div>';el.innerHTML=h;
   }catch(e){el.innerHTML='<div class="empty-state">Error: '+esc(e.message)+'</div>';}
 }
@@ -1003,4 +1003,4 @@ async function loadVersion(){
 }
 
 // Init
-(async()=>{if(!await checkAuth())return;loadVersion();try{const[u,l]=await Promise.all([api("/api/users"),api("/api/libraries")]);S.users=u;S.libraries=l;}catch(e){if(e.message.includes("Unauthorized"))return;if((location.hash||'').startsWith('#/console'))return route();$el().innerHTML='<div class="empty-state">Failed to connect to Jellyfin</div>';return;}route();})();
+(async()=>{if(!await checkAuth())return;loadVersion();try{const[u,l]=await Promise.all([api("/api/users"),api("/api/libraries")]);S.users=u;S.libraries=l;}catch(e){if(e.message.includes("Unauthorized"))return;if((location.hash||'').startsWith('#/console'))return route();$el().innerHTML=e.maintenance?'<div class="empty-state">'+esc(e.message)+'</div>':'<div class="empty-state">Failed to connect to Jellyfin</div>';return;}route();})();

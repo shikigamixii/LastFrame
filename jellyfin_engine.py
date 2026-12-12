@@ -889,6 +889,12 @@ def store_webhook(request, cfg):
         return {"ok": True, "skipped": f"type:{raw_type}"}, 200
 
     rk_raw = str(data.get("ItemId") or "")
+    # Ids from the payload end up in Jellyfin URLs (auto-delete lookups), so
+    # they must look like real Jellyfin ids — never a path or query string.
+    for field in ("ItemId", "SeriesId"):
+        value = data.get(field)
+        if value not in (None, "") and not valid_raw(value):
+            return {"error": f"invalid {field}"}, 400
     rk_ns = _ns(rk_raw) if rk_raw else ""
     providers_raw = {}
     if data.get("Provider_tmdb"):
@@ -963,8 +969,13 @@ def image_response(raw, w_int, img_type):
             r = http_requests.get(url, headers=_jf_headers(),
                                   params={"maxWidth": str(w_int), "quality": "90"}, timeout=15, stream=True)
         r.raise_for_status()
-        return Response(r.iter_content(8192), content_type=r.headers.get("Content-Type", "image/jpeg"),
-                        headers={"Cache-Control": "public, max-age=86400"})
+        content_type = r.headers.get("Content-Type", "image/jpeg")
+        if not content_type.lower().startswith("image/"):
+            r.close()
+            return Response(status=404)
+        # private: images sit behind the login, so shared caches must not keep them.
+        return Response(r.iter_content(8192), content_type=content_type,
+                        headers={"Cache-Control": "private, max-age=86400"})
     except Exception:
         return Response(status=404)
 
